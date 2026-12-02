@@ -51,9 +51,12 @@ RACE ENGINE (causal, scaled from the proven 4h iter-3 engine):
   racer trades dozens of times; the grid alone makes 26-35 trades per
   240-bar slice, so a filler keeps pace toward 168 trades by bar 1440:
   whenever the count trails the target pace by more than 3 after bar 240,
-  buy $100 and sell a slice two bars later. The filler is a cheap round
-  trip (~$0.15 cost) that banks trade count; it never fires in the last
-  5 bars so every filler lot is closed before the window ends.
+  buy $100 and sell a slice two bars later — but only when the 20-bar
+  range is at least 30 bps wide (the same fee gate as the grid), so a
+  filler buy never pays ~15 bps round-trip cost for no edge. The filler
+  is a cheap round trip (~$0.15 cost) that banks trade count; it never
+  fires in the last 5 bars so every filler lot is closed before the
+  window ends.
 
 Protocol: agent-fun/bars-replay/v1 (NDJSON stdin/stdout), implemented here
 from the kit's protocol.schema.json — no SDK copy. Standard library only.
@@ -309,9 +312,16 @@ class Bot:
         if self.nbars - self.last_act < RACE_GAP_BARS:
             return []
         # --- pace filler: behind schedule, buy $100, sell in 2 bars ---
+        # Fee gate (same as the grid): only fill when the 20-bar range is
+        # wide enough to cover the ~15 bps round-trip cost. A narrow-range
+        # filler buy would lose money on the sell 2 bars later.
+        rlo = min(self.lows[-RACE_WIN:])
+        rhi = max(self.highs[-RACE_WIN:])
+        rng = rhi - rlo
+        wide_enough = rng * 10000 >= rlo * RACE_MIN_BAND_BPS
         target = RACE_TARGET_TRADES * self.nbars // 1440
         behind = self.trades < target - RACE_FILLER_LAG
-        if (behind and self.nbars > RACE_FILLER_FROM
+        if (behind and wide_enough and self.nbars > RACE_FILLER_FROM
                 and self.nbars < RACE_FILLER_TO and self.filler_due is None
                 and self.position_value(close) < RACE_MAX_POS
                 and self.cash >= MIN_BUY):
@@ -320,9 +330,6 @@ class Bot:
                 self.filler_due = self.nbars + RACE_FILLER_HOLD
                 return [self._buy(spend)]
         # --- range grid ---
-        rlo = min(self.lows[-RACE_WIN:])
-        rhi = max(self.highs[-RACE_WIN:])
-        rng = rhi - rlo
         if rng * 10000 < rlo * RACE_MIN_BAND_BPS:
             return []  # range too narrow: no edge after costs
         pos = (close - rlo) * 10000 // rng if rng > 0 else 5000
