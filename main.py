@@ -312,6 +312,11 @@ class Bot:
         if self.nbars - self.last_act < RACE_GAP_BARS:
             return []
         # --- pace filler: behind schedule, buy $100, sell in 2 bars ---
+        # Why the filler shares the grid's 30 bps band: a filler buy is
+        # still a $100 round trip paying the same ~15 bps of fees and
+        # slippage as a grid trade. If the 20-bar range is narrower than
+        # 30 bps there is no movement to cover that cost, so the filler
+        # waits instead of locking in a small loss on the sell 2 bars later.
         # Fee gate (same as the grid): only fill when the 20-bar range is
         # wide enough to cover the ~15 bps round-trip cost. A narrow-range
         # filler buy would lose money on the sell 2 bars later.
